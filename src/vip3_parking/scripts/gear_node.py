@@ -14,7 +14,7 @@
 
 수동 확인 (노드 없이):
     rosservice call /Service_MoraiEventCmd "{request: {option: 1, ctrl_mode: 3}}"
-    rosservice call /Service_MoraiEventCmd "{request: {option: 16, gear: 2}}"   # 후진
+    rosservice call /Service_MoraiEventCmd "{request: {option: 2, gear: 2}}"   # 후진
 """
 
 from __future__ import annotations
@@ -22,14 +22,14 @@ from __future__ import annotations
 import rospy
 from morai_msgs.msg import EventInfo
 from morai_msgs.srv import MoraiEventCmdSrv
-from std_msgs.msg import Int32
+from std_msgs.msg import Bool, Int32
 
 from vip3_msgs.srv import SetGear, SetGearResponse
 
-# EventInfo.option 비트마스크
+# MORAI 26.R1.H3의 실제 이벤트 비트. gear는 EventInfo.msg 주석과 다르다.
 OPTION_NONE = 0
 OPTION_CTRL_MODE = 0x0001
-OPTION_GEAR = 0x0010
+OPTION_GEAR = 0x0002
 
 CTRL_MODE_EXTERNAL = 3
 
@@ -68,6 +68,7 @@ class GearNode:
         self.gear_publisher = rospy.Publisher(
             "/vehicle/gear", Int32, queue_size=1, latch=True
         )
+        self.ready_publisher = rospy.Publisher("/vehicle/morai_ready", Bool, queue_size=1, latch=True)
         self.set_gear_service = rospy.Service("~set_gear", SetGear, self._handle_set_gear)
 
         if self.set_external_on_start:
@@ -102,11 +103,14 @@ class GearNode:
             response = self.proxy(request)
         except rospy.ServiceException as exc:
             self.failures += 1
+            self.ready_publisher.publish(Bool(data=False))
             rospy.logwarn_throttle(2.0, "%s 호출 실패: %s", self.service_name, exc)
             return None
         result = getattr(response, "response", response)
         new_gear = int(getattr(result, "gear", self.gear))
         new_mode = int(getattr(result, "ctrl_mode", self.ctrl_mode))
+        ready = new_mode == CTRL_MODE_EXTERNAL and not bool(getattr(result, "set_pause", True))
+        self.ready_publisher.publish(Bool(data=ready))
         if new_gear != self.gear:
             rospy.loginfo(
                 "gear %s -> %s",

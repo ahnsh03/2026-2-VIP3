@@ -130,6 +130,10 @@ cameras:
     - 0.0
     - 45.0
     - 270.0
+    # The 640x480 preset uses the same mount geometry as the 1280x960 preset.
+    correction:
+      rotation_deg: [0.0, -1.0, 0.05]
+      translation_m: [-0.034, 0.0, -0.020]
     K:
     - - 205.56476107431698
       - 0.0
@@ -146,7 +150,7 @@ cameras:
     - 0
     - 0
     max_ray_angle_deg: 89.5
-calibration_profile: 261112_kcity_ego_ground_v2
+calibration_profile: 261213_kcity_right_flat_preview
 calibration_evidence_file: calibration/261112_validation.json
 projection_surface_offset_m: 0.01
 ground_refinement:

@@ -22,7 +22,7 @@ class TestGroundCalibration(unittest.TestCase):
             cam['K'][0][0] *= 1.015
             cam['K'][1][1] *= 1.015
             cam['D'] = [.008, -.001, 0, 0]
-            cam['correction'] = dict(rotation_deg=[.2, -.5, .3])
+            cam.setdefault('correction', {})['rotation_deg'] = [.2, -.5, .3]
             position, rotation = camera_transform(cam)
             points = rng.uniform([-3, -4, -.35], [7, 4, -.35], (500, 3))
             uv, theta = project_fisheye((points-position) @ rotation.T, cam['K'], cam['D'])
@@ -40,8 +40,11 @@ class TestGroundCalibration(unittest.TestCase):
         self.assertLess(report['validation']['after']['rmse_m'], report['validation']['before']['rmse_m']*.1)
         self.assertNotEqual(result['cameras']['front']['D'], self.initial['cameras']['front']['D'])
         for view in VIEWS:
-            self.assertEqual(result['cameras'][view]['translation_m'], self.initial['cameras'][view]['translation_m'])
-            self.assertEqual(result['cameras'][view]['rotation_deg'], self.initial['cameras'][view]['rotation_deg'])
+            fitted, initial = result['cameras'][view], self.initial['cameras'][view]
+            self.assertEqual(fitted['translation_m'], initial['translation_m'])
+            self.assertEqual(fitted['rotation_deg'], initial['rotation_deg'])
+            self.assertEqual(fitted['correction'].get('translation_m'),
+                             initial.get('correction', {}).get('translation_m'))
 
     def test_data_leakage_and_insufficient_anchors_are_rejected(self):
         with self.assertRaises(ValueError):

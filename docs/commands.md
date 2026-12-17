@@ -162,7 +162,7 @@ roslaunch vip3_perception svm.launch \
 | `svm_unmasked.png` | `vehicle_mask:=false`에서만 저장하는 마스크 해제 투영 |
 | `valid_mask.png`, `config.yaml`, `capture.json` | 유효 영역·설정·영상 시각·보간 자세·투영 상태 |
 
-기본 `261112_kcity_ego_ground_v2`는 **일부 정차 자세에서 검증한 preview**다. clean BEV 토픽은 인지 입력 배선용이며 학습 적합성이나 보정 정확도를 보증하지 않는다. 마스크를 꺼도 차체 영역이 관측 가능한 지면으로 바뀌지 않는다. 기본 차량 그림을 다시 보려면 첫 명령으로 재시작한다.
+기본 `261213_kcity_right_flat_preview`는 **두 평지 정차 장면에서 우측 카메라 각도·위치를 조정한 preview**다. clean BEV 토픽은 인지 입력 배선용이며 학습 적합성이나 보정 정확도를 보증하지 않는다. 마스크를 꺼도 차체 영역이 관측 가능한 지면으로 바뀌지 않는다. 기본 차량 그림을 다시 보려면 첫 명령으로 재시작한다.
 
 호스트 저장소 루트에서도 `./scripts/docker_ros_up.sh bridge`, `svm`, `view`를 **각 터미널에서 하나씩** 실행할 수 있다.
 
@@ -178,7 +178,7 @@ rostopic hz /perception/svm/preview/compressed
 
 status의 `timing`에서 `input_age_ms`, `maps_ms`, `processing_ms`, `received_to_publish_ms`를 확인한다. 이 값은 로컬 수신 이후 시간이며 MORAI/네트워크/GUI 전체 지연이 아니다. 약 5초 주기 로그에도 출력한다. [성능 재현과 해석](system/svm-performance.md).
 
-`calibration_profile: 261112_kcity_ego_ground_v2`, `projection_surface_offset_m: 0.01`이 현재 기본값이다. 화면의 `EGO CAL | PREVIEW`로 적용 여부를 확인한다. 센서 JSON을 다시 Import할 필요는 없으며 SVM만 재시작한다.
+`calibration_profile: 261213_kcity_right_flat_preview`, `projection_surface_offset_m: 0.01`이 현재 기본값이다. `/perception/svm/status`의 `calibration_profile`로 적용 여부를 확인한다. 센서 JSON을 다시 Import할 필요는 없으며 SVM만 재시작한다.
 
 `GROUND VISION`은 영상으로 추정하거나 유지한 지면, `GROUND ASSUMED`는 가정 지면이다. status의 `ground_refinement`에 근거와 거절 이유가 나온다. `pose compensated`는 자세·촬영 시차 반영을 뜻하며 렌즈/지면 보정 완료 판정이 아니다. 현재 MORAI quaternion 어댑터와 지면 가정은 [보정 문서](system/svm-calibration.md)에 설명했다.
 
