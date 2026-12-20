@@ -1,0 +1,68 @@
+{
+  "opencv": "4.2.0",
+  "numpy": "1.17.4",
+  "python": "3.8.10",
+  "opencv_threads": 1,
+  "available_logical_cpus": 14,
+  "measured_frames": 30,
+  "warmup_frames": 5,
+  "output_size": 512,
+  "camera_size": [
+    1280,
+    960
+  ],
+  "capture": "synthetic",
+  "calibration_profile": "261112_kcity_ego_ground_v2",
+  "scope": "offline CPU maps+warp, varying poses; excludes network, JPEG and GUI",
+  "timings": {
+    "optimized": {
+      "maps": {
+        "p50_ms": 46.670176001498476,
+        "p95_ms": 66.35531223146245,
+        "mean_ms": 50.834496169894315
+      },
+      "warp": {
+        "p50_ms": 19.150762993376702,
+        "p95_ms": 30.91717911011072,
+        "mean_ms": 19.864601203395676
+      },
+      "maps_and_warp": {
+        "p50_ms": 68.14506553928368,
+        "p95_ms": 94.31405454233754,
+        "mean_ms": 70.69909737328999
+      }
+    },
+    "reference": {
+      "maps": {
+        "p50_ms": 104.68146798666567,
+        "p95_ms": 173.83253946318285,
+        "mean_ms": 114.67072659676585
+      },
+      "warp": {
+        "p50_ms": 19.850635988404974,
+        "p95_ms": 38.84565388725604,
+        "mean_ms": 20.70161473432866
+      },
+      "maps_and_warp": {
+        "p50_ms": 123.822427529376,
+        "p95_ms": 202.2458974039182,
+        "mean_ms": 135.3723413310945
+      }
+    }
+  },
+  "reference_sha256": "81b83a8f911edd4c3245e87867e682b69bcb219008a7cf8e8a02d710009381cc",
+  "agreement": {
+    "max_remap_error_px": 0.0,
+    "max_weight_error": 0.0,
+    "mask_changed_pixels": 0,
+    "max_output_channel_difference": 0,
+    "output_changed_pixels": 0
+  },
+  "agreement_passed": true,
+  "agreement_tolerance": {
+    "remap_px": 0.001,
+    "weight": 1e-05,
+    "mask_changed_pixels": 0,
+    "output_channel_difference": 1
+  }
+}

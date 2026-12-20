@@ -10,6 +10,7 @@ if(CATKIN_ENABLE_TESTING)
   catkin_add_nosetests(test/test_pose.py)
   catkin_add_nosetests(test/test_calibration.py)
   catkin_add_nosetests(test/test_coordinates.py)
+  catkin_add_nosetests(test/test_gcn_latency.py)
 endif()
 
 catkin_install_python(PROGRAMS scripts/svm_node.py scripts/svm_unsynced_node.py

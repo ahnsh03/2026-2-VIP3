@@ -1,5 +1,29 @@
 # SVM 지연과 연산 성능
 
+## 2026-11-20 GCN 시간 검사와 SVM 병목 수정
+
+GCN은 MORAI source stamp를 ROS wall time에서 빼서 0.5초 이상이면 입력을 버리고 있었다. 실제 컨테이너의 wall time이 약 2초씩 보정되면서 정상 수신 입력도 폐기됐다. 수정 전 35초 관측에서는 GCN overlay 최대 공백이 **14.29초**였다. 수정 후 65초 관측에서는 wall-clock 보정이 세 차례 있었어도 BEV 467장에 대해 overlay 468장이 관측됐다(측정 구간 양 끝의 한 장 차이). 최대 공백 **3.87초**는 SVM BEV의 **3.85초** 공백과 함께 나타났다. [수정 전](../notes/evidence/261120-live-before.json), [수정 후](../notes/evidence/261120-live-after.json)
+
+- GCN 수신 콜백은 최신 pending 메시지 하나만 교체한다. 단일 worker가 추론하며 로컬 수신부터 큐 대기·결과 발행까지 `time.monotonic()`으로 만료를 검사한다. 원본 stamp는 결과에 보존한다. 이 검사는 MORAI→ROS 수신 전 영상 나이를 측정하지 않는다.
+- SVM geometry는 매 결과마다 하나의 ROS parameter subtree로 읽는다. 여러 XML-RPC 왕복과 프레임 내 설정 불일치를 줄이며 오래된 geometry 캐시를 두지 않는다.
+- SVM 투영 맵 4개를 최대 네 작업자로 계산하고, 이미 invalid인 광선에는 가림 검사를 반복하지 않는다. float64 렌즈·자세 계산, 모든 UV, 가중치·마스크 계산은 유지한다.
+- 동기화는 기존 60ms 기준을 유지하면서 가장 최신의 완전한 묶음을 찾는다. 최근접 anchor 방식에서 유효 묶음을 놓치던 경우를 전수조합 기준 테스트로 검사한다.
+
+재부팅 전 실제 MORAI 연결에서 maps 중앙값은 **82.99→45.99ms**, SVM 전체 계산은 **119.10→80.46ms**였다. 그러나 로컬 카메라 수신→SVM 발행 중앙값은 **223.82→290.63ms**였으므로 전체 지연 개선을 주장하지 않는다. 서로 다른 관측 구간이며 입력 동기화 대기가 남아 있다. 최근에 받은 front와 rear 메시지의 source stamp가 약 0.53초 다른 구간도 관측됐다. 60ms를 100ms로 넓히는 진단 실험에서도 일부 구간은 묶음이 없거나 대응 TF가 없었다. 이 조건은 운영 설정에 적용하지 않았다. [동기화 진단](../notes/evidence/261120-sync-probe.json)
+
+재부팅 후 오프라인 30프레임(+warmup 5), 변하는 자세·합성 텍스처, 4×1280×960 입력·512² 출력·OpenCV 4 threads 조건에서 maps 중앙값은 **65.50→28.09ms**, maps+warp는 **74.88→36.81ms**였다. 기존 코드와 UV·weight·mask·최종 출력 픽셀 차이는 모두 **0**이었다. 이 결과는 투영 구현의 수치 일치이며 MORAI 물리 캘리브레이션 또는 GUI 지연 검증은 아니다. [재부팅 후 비교](../notes/evidence/261120-reboot-benchmark.json), [재부팅 전 오프라인 비교](../notes/evidence/261120-svm-optimized-benchmark.json)
+
+재부팅 후 별도 ROS master(11321)에서 1280×960 JPEG 4개를 10Hz로 공급하고 실제 CUDA 모델까지 연결했다. source epoch를 1000초로 두어 ROS wall time과 명시적으로 다르게 했고 원본 stamp 보존을 확인했다. 입력 120묶음에 overlay 120장이 나왔으며 최대 출력 간격은 149.55ms, GCN 추론 중앙값은 32.97ms였다. 이 검사는 합성 영상·TF에 대한 연결/시간 처리 검증이며 MORAI에서 차량을 움직이는 검증을 대체하지 않는다. 검사용 노드와 master는 종료했다. 인식 패키지 테스트 46개와 catkin 빌드도 통과했다. [분리 ROS 검증](../notes/evidence/261120-synthetic-validation.json)
+
+재측정 도구는 컨테이너의 sourced workspace에서 실행한다. `--output`은 아직 없는 파일 경로로 지정한다.
+
+```bash
+python3 tools/svm/measure_live_latency.py --duration 65 --cameras \
+  --output /data/gcn-svm-latency.json
+```
+
+`camera_latest_source_skew_ms`는 최근 수신한 네 영상의 source 시각 차이다. `wall_clock.jumps`는 monotonic 대비 wall-clock 보정이며 전송 지연이 아니다. 카메라 수신 전 렌더링·전송과 GUI 표시 지연은 측정 범위 밖이다. [재부팅 후 실행 절차](../commands.md#현재-pc에서-재부팅-후-gcn-gpu-실행)
+
 아래 비교 표는 **2026-11-11 최적화 당시**의 기록이다. 현행 프로필은 `261112_kcity_ego_ground_v2`이며 새 지면 추정 비용은 별도로 측정했다.
 
 2026-11-11 최적화. 캘리브레이션 프로필 `261111_kcity_1280x960_v1`, 4×1280×960 입력, 512²·10m 출력을 유지한다. 기본 출력 상한은 센서와 같은 **10Hz**다. GPU·CUDA·추가 학습은 사용하지 않는다.

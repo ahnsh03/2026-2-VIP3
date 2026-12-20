@@ -6,4 +6,6 @@ input_topic: /perception/svm/clean_bev/compressed
 output_topic: /perception/gcn/slots
 overlay_topic: /perception/gcn/overlay/compressed
 extent_m: 10.0
+# Local BEV receipt -> result deadline; source header stamps are preserved,
+# never compared with the ROS wall clock (MORAI/WSL clocks may differ).
 max_input_age_s: 0.5

@@ -352,8 +352,8 @@ rosmsg show morai_msgs/CtrlCmd
 # 저장소 루트에서 catkin 변경 반영 (필요 시)
 ./scripts/docker_ros_up.sh build-ws
 
-# 터미널 A / 컨테이너: unsynced SVM. MORAI에는 위에서 안내한 640x480 Sensor JSON 사용
-roslaunch vip3_perception svm_unsynced.launch
+# 터미널 A / 컨테이너: 동기 SVM. MORAI에는 정본 1280x960 Sensor JSON 사용
+roslaunch vip3_perception svm.launch
 
 # 터미널 B / 컨테이너: GCN. 이 launch process의 Python에는 torch와 upstream requirements가 필요
 roslaunch vip3_perception gcn_slot_detector.launch \
@@ -380,6 +380,90 @@ python3 -c 'import torch; print(torch.cuda.is_available(), torch.cuda.get_device
 ```
 
 컨테이너에는 CPU용 대신 CUDA용 PyTorch wheel을 설치한다. 예를 들어 Python 3.8 환경의 torch 2.4.1은 torchvision 0.19.1과 CUDA 12.1 wheel 조합을 사용한다. [PyTorch 설치표](https://pytorch.org/get-started/previous-versions/). WSL2에는 Linux NVIDIA 드라이버를 설치하지 않고 Windows 드라이버를 사용한다. [NVIDIA CUDA on WSL 안내](https://docs.nvidia.com/cuda/wsl-user-guide/)
+
+### 현재 PC에서 재부팅 후 GCN GPU 실행
+
+Windows에서 Docker Desktop을 켠 다음 WSL에서 실행한다. 기존 `vip3-parking-ros`에는 GPU 할당과 `/data/gcn310` Python 환경이 준비돼 있다. `docker start`는 이 환경을 보존한다. 아래는 기존 컨테이너를 시작하는 절차이며 이미지 재빌드는 필요 없다.
+
+```bash
+cd /home/jang/2026-2-VIP3
+docker start vip3-parking-ros
+docker exec -it vip3-parking-ros bash
+cd /root/ws
+./scripts/build_ws.sh -j2 -l2
+source devel/setup.bash
+./scripts/rosbridge.sh
+```
+
+위 터미널은 유지한다. MORAI에서 Network `config/morai/261110_VIP3_Network_26.R1.H3.json`, Sensor `config/morai/261110_VIP3_Sensor_26.R1.H3.json`을 Import하고 각각 Connect → Play한다. 이 센서셋은 4×1280×960이며 아래 기본 SVM 설정과 대응한다.
+
+새 WSL 터미널 B:
+
+```bash
+docker exec -it vip3-parking-ros bash
+cd /root/ws
+source devel/setup.bash
+roslaunch vip3_perception svm.launch
+```
+
+새 WSL 터미널 C:
+
+```bash
+docker exec -it vip3-parking-ros bash
+cd /root/ws
+source devel/setup.bash
+roslaunch vip3_perception gcn_slot_detector_gpu.launch \
+  repository:=/root/external/parking/gcn-parking-slot \
+  checkpoint:=/root/external/parking/gcn-parking-slot/weights/checkpoint_epoch_200.pth \
+  device:=cuda
+```
+
+이 launch는 `/data/gcn310/bin/python`을 사용하므로 별도 venv activate는 필요 없다. 새 WSL 터미널 D:
+
+```bash
+docker exec -it vip3-parking-ros \
+  vip3-ros-gui rqt-image /perception/gcn/overlay/compressed
+```
+
+검사는 별도 컨테이너 터미널에서 수행한다. 첫 명령은 Ctrl+C로 끝낸 뒤 다음 명령을 실행한다.
+
+```bash
+rostopic hz /perception/svm/clean_bev/compressed
+rostopic hz /perception/gcn/overlay/compressed
+python3 tools/svm/measure_live_latency.py --duration 65 --cameras \
+  --output /data/gcn-svm-latency.json
+```
+
+측정 파일은 새 경로를 사용한다. `camera_latest_source_skew_ms`는 최근 수신한 카메라 4장의 source timestamp 차이다. 수신 Hz가 정상이어도 이 차이가 크면 동기 SVM은 오래된 일치 프레임을 선택하거나 출력을 보류한다. source timestamp와 ROS wall time 차이를 실제 전송 지연으로 해석하지 않는다. [지연 수정과 측정 범위](system/svm-performance.md#2026-11-20-gcn-시간-검사와-svm-병목-수정)
+
+종료할 때 각 실행 터미널에서 Ctrl+C를 누른 다음 WSL에서 `docker stop vip3-parking-ros`를 실행한다.
+
+### rqt가 작업표시줄에만 뜨고 창이 보이지 않을 때
+
+2026-11-20에는 ROS overlay가 약 9Hz로 정상 발행되고 rqt 구독도 연결됐으나 Windows에서 창이 보이지 않았다. 창 제목은 `[WARN:COPY MODE]`였고 `/mnt/wslg/weston.log`에 `rdp_allocate_shared_memory: Failed to open ... Input/output error`, `use_gfxredir = 0`이 기록됐다. WSLg 공유 메모리 화면 전달 실패였으며, 창 위치를 바꿔도 해결되지 않았다. [Microsoft WSLg 관련 이슈](https://github.com/microsoft/wslg/issues/1456)
+
+먼저 WSL에서 마지막 렌더링 상태를 확인한다.
+
+```bash
+grep 'use_gfxredir' /mnt/wslg/weston.log | tail -n 1
+```
+
+위 증상과 `use_gfxredir = 0`이 함께 확인되면 아래 명령으로 WSLg 화면 서버만 재시작한다. 열린 Linux GUI 창은 닫히므로 다시 실행해야 한다. 이 복구는 WSL 전체 종료·컨테이너 재시작을 하지 않는다.
+
+```bash
+# WSL 터미널에서 실행
+wsl.exe --system -u root -- sh -c 'kill -TERM "$(pidof weston)"'
+```
+
+화면 서버가 다시 뜬 뒤 확인·재실행한다.
+
+```bash
+grep 'use_gfxredir' /mnt/wslg/weston.log | tail -n 1
+docker exec -it vip3-parking-ros \
+  vip3-ros-gui rqt-image /perception/gcn/overlay/compressed
+```
+
+당시 `use_gfxredir = 1`로 복구됐고 사용자가 실제 영상 표시를 확인했다. SVM·GCN은 동일 PID로 유지됐다. 이 절차는 확인한 공유 메모리 오류에 대한 복구이며 모든 GUI 표시 문제의 공통 해결법은 아니다.
 
 <a id="operations"></a>
 ## 7. 종료와 정적 점검

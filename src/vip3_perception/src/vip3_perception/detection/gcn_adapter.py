@@ -28,7 +28,15 @@ def load_model(repository, config_file, checkpoint, device="auto"):
         device = "cuda" if torch.cuda.is_available() else "cpu"
     target = torch.device(device)
     model = build_model(cfg.model)
-    model.load_params_from_file(str(checkpoint), to_cpu=(target.type == "cpu"))
+    from torch.serialization import safe_globals
+    allowed = [
+        (np._core.multiarray.scalar, "numpy.core.multiarray.scalar"),
+        (np.dtype, "numpy.dtype"),
+        type(np.dtype(np.float64)),
+    ]
+    with safe_globals(allowed):
+        ckpt = torch.load(str(checkpoint), map_location="cpu", weights_only=True)
+    model.load_state_dict(ckpt["model_state"], strict=True)
     model.to(target).eval()
     return model, torch, target
 

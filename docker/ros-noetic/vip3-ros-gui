@@ -25,7 +25,8 @@ Usage:
   vip3-ros-gui rqt-image [base-image-topic]
   vip3-ros-gui rviz [rviz options]
 
-rqt-image strips a trailing /compressed and selects compressed transport.
+rqt-image accepts a base topic or a topic ending in /compressed and selects
+the /compressed entry in rqt_image_view.
 Both modes use a fresh Qt settings directory so stale multi-monitor geometry
 cannot place the window off-screen. User RViz .rviz files are not modified.
 EOF
@@ -45,9 +46,11 @@ case "$mode" in
     if [[ $# -eq 0 ]]; then
       exec rqt_image_view --clear-config
     fi
-    topic="${1%/compressed}"
+    # rqt_image_view chooses transport from its topic-list entry and overrides
+    # _image_transport. Passing only the base topic therefore selects raw.
+    topic="${1%/compressed}/compressed"
     shift
-    exec rqt_image_view --clear-config "$topic" _image_transport:=compressed "$@"
+    exec rqt_image_view --clear-config "$topic" "$@"
     ;;
   rviz)
     export XDG_CONFIG_HOME

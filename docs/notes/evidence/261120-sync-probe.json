@@ -1,0 +1,100 @@
+{
+  "scope": "Pre-reboot source-time synchronization probe; 350 snapshots of locally fresh camera buffers. 100ms trial was diagnostic only; production remains 60ms.",
+  "samples": 350,
+  "valid_60ms": 247,
+  "valid_100ms": 262,
+  "valid_100ms_with_pose": 117,
+  "examples": [
+    {
+      "t": 1.7,
+      "strict": false,
+      "wide": false,
+      "latest_ages_ms": {
+        "front": 34,
+        "rear": 135,
+        "left": 136,
+        "right": 33
+      }
+    },
+    {
+      "t": 4.83,
+      "strict": false,
+      "wide": false,
+      "latest_ages_ms": {
+        "front": 58,
+        "rear": 14,
+        "left": 51,
+        "right": 5
+      }
+    },
+    {
+      "t": 4.93,
+      "strict": false,
+      "wide": false,
+      "latest_ages_ms": {
+        "front": 68,
+        "rear": 5,
+        "left": 3,
+        "right": 43
+      }
+    },
+    {
+      "t": 5.03,
+      "strict": false,
+      "wide": false,
+      "latest_ages_ms": {
+        "front": 79,
+        "rear": 13,
+        "left": 16,
+        "right": 27
+      }
+    },
+    {
+      "t": 5.13,
+      "strict": false,
+      "wide": false,
+      "latest_ages_ms": {
+        "front": 89,
+        "rear": 33,
+        "left": 24,
+        "right": 67
+      }
+    },
+    {
+      "t": 5.23,
+      "strict": false,
+      "wide": false,
+      "latest_ages_ms": {
+        "front": 5,
+        "rear": 60,
+        "left": 53,
+        "right": 19
+      }
+    },
+    {
+      "t": 5.33,
+      "strict": false,
+      "wide": false,
+      "latest_ages_ms": {
+        "front": 105,
+        "rear": 47,
+        "left": 83,
+        "right": 16
+      }
+    },
+    {
+      "t": 5.43,
+      "strict": false,
+      "wide": true,
+      "wide_age_ms": 414,
+      "wide_span_ms": 92,
+      "wide_pose": false,
+      "latest_ages_ms": {
+        "front": 20,
+        "rear": 35,
+        "left": 75,
+        "right": 53
+      }
+    }
+  ]
+}

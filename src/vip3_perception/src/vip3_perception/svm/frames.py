@@ -26,13 +26,20 @@ def select_frames(buffers, now, max_age, slop):
         return None, "waiting/stale", None
     use_stamp = all(frames[-1].stamp > 0 for frames in fresh.values())
     clock = (lambda f: f.stamp) if use_stamp else (lambda f: f.arrival)
-    anchor_view = min(VIEWS, key=lambda v: clock(fresh[v][-1]))
-    for anchor in reversed(fresh[anchor_view]):
-        selected = {v: min(fresh[v], key=lambda f: abs(clock(f) - clock(anchor))) for v in VIEWS}
-        values = [clock(f) for f in selected.values()]
-        span = max(values) - min(values)
-        if span <= slop:
-            return selected, "header" if use_stamp else "arrival (zero header)", span
+    # Maximize the oldest source time of a complete bundle. Nearest-to-anchor
+    # selection can choose an older frame, or reject a valid newer bundle when
+    # nearest neighbours lie on opposite sides of the anchor.
+    latest_common = min(max(clock(f) for f in frames) for frames in fresh.values())
+    lower_bounds = sorted({clock(f) for frames in fresh.values() for f in frames
+                           if clock(f) <= latest_common}, reverse=True)
+    for lower in lower_bounds:
+        candidates = {v: [f for f in frames if lower <= clock(f) <= lower + slop]
+                      for v, frames in fresh.items()}
+        if all(candidates.values()):
+            selected = {v: max(frames, key=lambda f: (clock(f), f.arrival))
+                        for v, frames in candidates.items()}
+            values = [clock(f) for f in selected.values()]
+            return selected, "header" if use_stamp else "arrival (zero header)", max(values)-min(values)
     return None, "unsynchronized", None
 
 

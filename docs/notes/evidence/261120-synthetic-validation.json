@@ -1,0 +1,40 @@
+{
+  "scope": "Isolated synthetic ROS pipeline: four 1280x960 JPEG streams, moving TF, source epoch 1000s distinct from ROS wall clock. Excludes MORAI transport and GUI.",
+  "input_frames_per_camera": 120,
+  "overlay_frames": 120,
+  "source_stamp_range": [
+    1000.029999998,
+    1011.929999998
+  ],
+  "overlay_gap_ms": {
+    "n": 119,
+    "p50": 99.1020840000374,
+    "p95": 131.47261450003498,
+    "max": 149.54846500006624
+  },
+  "gcn_inference_ms": {
+    "n": 120,
+    "p50": 32.96536300001662,
+    "p95": 42.90651334998756,
+    "max": 48.910864000049514
+  },
+  "gcn_queue_ms": {
+    "n": 120,
+    "p50": 0.047798500020235224,
+    "p95": 0.09629224995251207,
+    "max": 0.17701499996292114
+  },
+  "svm_processing_ms": {
+    "n": 120,
+    "p50": 22.360934000005273,
+    "p95": 55.708908099916236,
+    "max": 72.42517399993176
+  },
+  "svm_received_to_publish_ms": {
+    "n": 120,
+    "p50": 24.139832499997738,
+    "p95": 57.55470880004054,
+    "max": 73.72749000001022
+  },
+  "passed": true
+}

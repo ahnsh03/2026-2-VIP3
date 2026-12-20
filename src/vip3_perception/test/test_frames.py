@@ -1,4 +1,5 @@
 import unittest
+from itertools import product
 
 import cv2
 import numpy as np
@@ -36,6 +37,22 @@ class TestSelectedFrameDecoder(unittest.TestCase):
         self.assertEqual(self.decoder.decoded_count, 5)
         self.assertTrue(np.all(c['front'] == 200))
         self.assertEqual(len(self.decoder.cache), 4)
+
+    def test_freshest_synchronized_bundle_matches_exhaustive_search(self):
+        rng = np.random.RandomState(11)
+        for _ in range(80):
+            buffers = {v: [self.frame(v, stamp=float(t)) for t in sorted(rng.uniform(100., 100.3, 3))]
+                       for v in VIEWS}
+            bundles = [b for b in product(*(buffers[v] for v in VIEWS))
+                       if max(f.stamp for f in b)-min(f.stamp for f in b) <= .06]
+            selected, _, span = select_frames(buffers, 10.1, .5, .06)
+            if not bundles:
+                self.assertIsNone(selected)
+            else:
+                self.assertIsNotNone(selected)
+                self.assertLessEqual(span, .06)
+                self.assertEqual(min(f.stamp for f in selected.values()),
+                                 max(min(f.stamp for f in b) for b in bundles))
 
     def test_invalid_selected_input_does_not_return_old_cached_image(self):
         frames = {v: self.frame(v) for v in VIEWS}

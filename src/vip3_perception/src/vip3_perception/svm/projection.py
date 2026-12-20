@@ -1,5 +1,6 @@
 """Metric ground projection and four-camera fusion."""
 import math
+from concurrent.futures import ThreadPoolExecutor
 import cv2
 import numpy as np
 from .frames import VIEWS
@@ -7,6 +8,11 @@ from .lens import validate_lens, camera_transform, _project_components
 from .vehicle_geometry import resolve_svm_geometry
 from .pose import offset_ground_plane
 from ..coordinates import pixel_to_vehicle
+
+# NumPy releases the GIL for dense array operations. Bound concurrency across
+# SVM instances and retain float64 projection arithmetic for identical maps.
+_MAP_WORKERS = ThreadPoolExecutor(max_workers=4, thread_name_prefix="svm_maps")
+
 
 class FisheyeSvm:
     def __init__(self, config):
@@ -62,7 +68,7 @@ class FisheyeSvm:
             return coefficients[0]*self._x_column + coefficients[1]*self._y_row + constant
         self.maps = {}
         self.unmasked_weights = {}
-        for view in VIEWS:
+        def build_map(view):
             camera = config["cameras"][view]
             width, height = int(camera["width"]), int(camera["height"])
             position, rotation = camera_transform(camera)
@@ -87,10 +93,15 @@ class FisheyeSvm:
             edge = np.minimum(np.minimum(u, width - 1 - u), np.minimum(v, height - 1 - v))
             lens_weight = np.clip(edge / 25, 0, 1) * np.clip(1 - theta / limit, 0, 1) ** 2
             # Diagnostic only: show the sampled image even where the body hides the ground.
-            self.unmasked_weights[view] = (lens_weight * valid).astype(np.float32)
+            unmasked = (lens_weight * valid).astype(np.float32)
             valid &= ~self.body_mask
-            source_x = affine(source_basis[0], source_origin[0]) - mount_position[0]
-            source_y = affine(source_basis[1], source_origin[1]) - mount_position[1]
+            # Occlusion cannot affect an already-invalid ray. Evaluate the
+            # same five samples only on candidate pixels, retaining map UVs
+            # everywhere for ground-refinement and diagnostic consumers.
+            candidate = valid.copy()
+            source_x = (affine(source_basis[0], source_origin[0]) - mount_position[0])[candidate]
+            source_y = (affine(source_basis[1], source_origin[1]) - mount_position[1])[candidate]
+            visible = np.ones(source_x.shape, dtype=bool)
             # Approximate body-occlusion test sampled along the ground ray.
             # It cannot replace visibility validation against the actual vehicle mesh.
             for fraction in (.05, .15, .3, .5, .75):
@@ -98,10 +109,14 @@ class FisheyeSvm:
                 # reference body (which may already have moved past this camera).
                 qx = mount_position[0] + fraction * source_x
                 qy = mount_position[1] + fraction * source_y
-                valid &= ~((qx > body["x_min_m"]) & (qx < body["x_max_m"])
+                visible &= ~((qx > body["x_min_m"]) & (qx < body["x_max_m"])
                            & (qy > body["y_min_m"]) & (qy < body["y_max_m"]))
+            valid[candidate] = visible
             weight = (lens_weight * valid).astype(np.float32)
-            self.maps[view] = (u.astype(np.float32), v.astype(np.float32), weight)
+            return (u.astype(np.float32), v.astype(np.float32), weight), unmasked
+        for view, (maps, unmasked) in zip(VIEWS, _MAP_WORKERS.map(build_map, VIEWS)):
+            self.maps[view] = maps
+            self.unmasked_weights[view] = unmasked
         self.weight_sum = sum(item[2] for item in self.maps.values())
         self.unmasked_weight_sum = sum(self.unmasked_weights.values())
         self.valid_mask = ((self.weight_sum > 1e-6) & ~self.body_mask).astype(np.uint8) * 255

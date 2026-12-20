@@ -2,6 +2,7 @@
 """Run the external GCN parking-slot model on the clean SVM BEV topic."""
 import json
 from pathlib import Path
+import threading
 import time
 
 import cv2
@@ -11,6 +12,7 @@ from sensor_msgs.msg import CompressedImage
 from std_msgs.msg import String
 
 from vip3_perception.coordinates import pixel_to_vehicle
+from vip3_perception.detection.latest_frame import LatestFrameBuffer
 from vip3_perception.detection.gcn_adapter import (
     draw_slots, infer, load_model, slot_endpoints,
 )
@@ -36,33 +38,59 @@ class GcnSlotDetector:
             checkpoint, rospy.get_param("~device", cfg.get("device", "auto")))
         self.slots_pub = rospy.Publisher(cfg["output_topic"], String, queue_size=1)
         self.overlay_pub = rospy.Publisher(cfg["overlay_topic"], CompressedImage, queue_size=1)
-        self.busy = False
+        self.frames = LatestFrameBuffer()
+        self.stopping = threading.Event()
+        self.worker = threading.Thread(target=self.run, name='gcn_processor', daemon=True)
+        rospy.on_shutdown(self.stop)
+        self.worker.start()
         self.sub = rospy.Subscriber(cfg["input_topic"], CompressedImage,
                                     self.receive, queue_size=1, buff_size=8 * 1024 * 1024)
         rospy.loginfo("GCN slot detector ready: device=%s, input=%s, checkpoint=%s",
                       self.device, cfg["input_topic"], checkpoint)
 
     def receive(self, msg):
-        if self.busy:
-            return
-        self.busy = True
+        # Never run inference in the TCP receive callback: continuously drain
+        # the connection and replace pending input while the GPU is busy.
+        self.frames.put(msg)
+
+    def run(self):
+        while not self.stopping.is_set():
+            pending = self.frames.take()
+            if pending is not None:
+                self.process(*pending)
+
+    def stop(self):
+        self.stopping.set()
+        self.frames.close()
+        if threading.current_thread() is not self.worker:
+            self.worker.join(timeout=2.)
+
+    def process(self, msg, arrived):
         started = time.monotonic()
         try:
-            if msg.header.stamp and (rospy.Time.now() - msg.header.stamp).to_sec() > self.max_age:
-                rospy.logwarn_throttle(5, "Dropping stale SVM BEV frame")
+            # MORAI stamps and ROS wall time can have different epochs/rates;
+            # WSL wall-clock corrections must not invalidate a fresh image.
+            if started - arrived > self.max_age:
+                rospy.logwarn_throttle(5, "Dropping SVM BEV frame expired in local queue")
                 return
             image = cv2.imdecode(np.frombuffer(msg.data, dtype=np.uint8), cv2.IMREAD_COLOR)
             resized, slots = infer(self.model, self.torch, self.device, image, self.input_size)
             endpoints = slot_endpoints(slots, self.input_size)
-            if not rospy.has_param("/perception/svm/center_x_m"):
+            if time.monotonic() - arrived > self.max_age or self.stopping.is_set():
+                rospy.logwarn_throttle(5, "Dropping GCN result expired during inference")
+                return
+            # One coherent geometry snapshot instead of six XML-RPC round
+            # trips per frame. Refresh on every result, without a stale cache.
+            geometry = rospy.get_param("/perception/svm", {})
+            if 'center_x_m' not in geometry:
                 rospy.logwarn_throttle(5, "Waiting for SVM BEV geometry parameters")
                 return
-            bev_size = int(rospy.get_param("/perception/svm/bev_size", self.input_size))
+            bev_size = int(geometry.get("bev_size", self.input_size))
             if bev_size != self.input_size:
                 raise ValueError("GCN input_size must match SVM BEV size ({} != {})".format(
                     self.input_size, bev_size))
-            self.extent_m = float(rospy.get_param("/perception/svm/extent_m", self.extent_m))
-            center_x = float(rospy.get_param("/perception/svm/center_x_m"))
+            self.extent_m = float(geometry.get("extent_m", self.extent_m))
+            center_x = float(geometry['center_x_m'])
             width = resized.shape[1]
             serialized = []
             for slot, (p0, p1) in zip(slots, endpoints):
@@ -80,17 +108,20 @@ class GcnSlotDetector:
                            "frame_id": "base_link", "source": "gcn-parking-slot"},
                 "image": {"width": width, "height": resized.shape[0],
                           "extent_m": self.extent_m, "center_x_m": center_x,
-                          "calibration_profile": rospy.get_param(
-                              "/perception/svm/calibration_profile", "unspecified"),
-                          "calibration_status": rospy.get_param(
-                              "/perception/svm/calibration_status", "unverified"),
+                          "calibration_profile": geometry.get("calibration_profile", "unspecified"),
+                          "calibration_status": geometry.get("calibration_status", "unverified"),
                           "coordinate_convention": "x forward, y left; pixel centers; front up"},
                 "slots": serialized,
                 "inference_ms": (time.monotonic() - started) * 1000.0,
+                "queue_age_ms": (started - arrived) * 1000.0,
+                "received_to_result_ms": (time.monotonic() - arrived) * 1000.0,
             }, separators=(",", ":"))
-            self.slots_pub.publish(output)
             overlay = draw_slots(resized, endpoints)
             ok, encoded = cv2.imencode(".jpg", overlay, [cv2.IMWRITE_JPEG_QUALITY, 90])
+            if time.monotonic() - arrived > self.max_age or self.stopping.is_set():
+                rospy.logwarn_throttle(5, "Dropping GCN result expired before publication")
+                return
+            self.slots_pub.publish(output)
             if ok:
                 result = CompressedImage()
                 result.header = msg.header
@@ -99,8 +130,6 @@ class GcnSlotDetector:
                 self.overlay_pub.publish(result)
         except Exception as exc:
             rospy.logerr_throttle(2, "GCN inference failed: %s", exc)
-        finally:
-            self.busy = False
 
 
 if __name__ == "__main__":
